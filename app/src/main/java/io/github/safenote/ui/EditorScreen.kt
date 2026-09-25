@@ -1,0 +1,329 @@
+package io.github.safenote.ui
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.safenote.data.NoteCrypto
+import io.github.safenote.data.NoteKey
+import io.github.safenote.data.NoteRepository
+import io.github.safenote.data.WrongPasswordException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private data class Saved(val title: String, val content: String, val key: NoteKey?)
+
+private enum class EditorDialog { SetPassword, ChangePassword, RemovePassword, History, Delete, ExportPlain }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun EditorScreen(
+    repo: NoteRepository,
+    initialFile: File?,
+    initialContent: String,
+    initialKey: NoteKey?,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    var file by remember { mutableStateOf(initialFile) }
+    var title by remember { mutableStateOf(initialFile?.nameWithoutExtension ?: NoteRepository.defaultTitle()) }
+    var text by remember { mutableStateOf(TextFieldValue(initialContent)) }
+    var key by remember { mutableStateOf(initialKey) }
+    var readOnly by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(Saved(title, initialContent, initialKey)) }
+    val undoStack = remember { mutableStateListOf<String>() }
+    var lastEdit by remember { mutableLongStateOf(0L) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<EditorDialog?>(null) }
+
+    fun isDirty() = saved.title != title || saved.content != text.text || saved.key !== key
+
+    fun saveNow() {
+        if (!isDirty()) return
+        if (file == null && text.text.isBlank()) return // 空白的新筆記不建立檔案
+        try {
+            val f = repo.save(file, title, text.text, key)
+            file = f
+            title = f.nameWithoutExtension
+            saved = Saved(title, text.text, key)
+        } catch (e: Exception) {
+            Toast.makeText(context, "儲存失敗：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun pushUndo(previous: String) {
+        undoStack.add(previous)
+        if (undoStack.size > 200) undoStack.removeAt(0)
+    }
+
+    fun onTextChange(v: TextFieldValue) {
+        if (v.text != text.text) {
+            val now = System.currentTimeMillis()
+            // 連續輸入視為同一步；停頓超過 1 秒後的修改才記成新的一步
+            if (now - lastEdit > 1000 || undoStack.isEmpty()) pushUndo(text.text)
+            lastEdit = now
+        }
+        text = v
+    }
+
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        val prev = undoStack.removeAt(undoStack.lastIndex)
+        text = TextFieldValue(prev, TextRange(prev.length))
+        lastEdit = 0L
+    }
+
+    // 離開 App、切換程式時自動儲存
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) saveNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val encrypted = key != null
+
+    BackHandler { saveNow(); onClose() }
+
+    val textColor = MaterialTheme.colorScheme.onSurface
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = { saveNow(); onClose() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回並儲存")
+                    }
+                },
+                title = {
+                    BasicTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        singleLine = true,
+                        readOnly = readOnly,
+                        textStyle = MaterialTheme.typography.titleLarge.copy(color = textColor),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                actions = {
+                    if (encrypted) Icon(Icons.Default.Lock, contentDescription = "已加密", modifier = Modifier.padding(end = 4.dp))
+                    TextButton(enabled = undoStack.isNotEmpty() && !readOnly, onClick = { undo() }) { Text("復原") }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "選單") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (readOnly) "結束唯讀模式" else "唯讀模式") },
+                                onClick = { readOnly = !readOnly; menuOpen = false },
+                            )
+                            if (encrypted) {
+                                DropdownMenuItem(text = { Text("變更密碼") }, onClick = { menuOpen = false; dialog = EditorDialog.ChangePassword })
+                                DropdownMenuItem(text = { Text("移除加密") }, onClick = { menuOpen = false; dialog = EditorDialog.RemovePassword })
+                            } else {
+                                DropdownMenuItem(text = { Text("設定密碼（加密）") }, onClick = { menuOpen = false; dialog = EditorDialog.SetPassword })
+                            }
+                            if (encrypted) {
+                                DropdownMenuItem(text = { Text("匯出（保持加密 .hcke）") }, onClick = {
+                                    menuOpen = false
+                                    saveNow()
+                                    if (file == null) Toast.makeText(context, "筆記是空的，尚未建立", Toast.LENGTH_SHORT).show()
+                                    else exportEnc.launch("$title.hcke")
+                                })
+                                DropdownMenuItem(text = { Text("匯出為純文字（解密）") }, onClick = {
+                                    menuOpen = false
+                                    dialog = EditorDialog.ExportPlain
+                                })
+                            } else {
+                                DropdownMenuItem(text = { Text("匯出為 .txt") }, onClick = {
+                                    menuOpen = false
+                                    saveNow()
+                                    exportTxt.launch("$title.txt")
+                                })
+                            }
+                            DropdownMenuItem(
+                                text = { Text("歷史版本") },
+                                enabled = file != null,
+                                onClick = { menuOpen = false; saveNow(); dialog = EditorDialog.History },
+                            )
+                            DropdownMenuItem(text = { Text("立即儲存") }, onClick = {
+                                menuOpen = false
+                                saveNow()
+                                Toast.makeText(context, "已儲存", Toast.LENGTH_SHORT).show()
+                            })
+                            DropdownMenuItem(text = { Text("不儲存離開") }, onClick = { menuOpen = false; onClose() })
+                            DropdownMenuItem(text = { Text("刪除") }, onClick = { menuOpen = false; dialog = EditorDialog.Delete, ExportPlain })
+                        }
+                    }
+                },
+            )
+        },
+    ) { pad ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .consumeWindowInsets(pad)
+                .imePadding(),
+        ) {
+            if (readOnly) {
+                Text(
+                    "唯讀模式：可選取、複製，不能修改",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = { onTextChange(it) },
+                readOnly = readOnly,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                decorationBox = { inner ->
+                    if (text.text.isEmpty()) {
+                        Text("開始輸入…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    }
+                    inner()
+                },
+            )
+        }
+    }
+
+    when (dialog) {
+        EditorDialog.SetPassword, EditorDialog.ChangePassword -> {
+            val changing = dialog == EditorDialog.ChangePassword
+            PasswordDialog(
+                title = if (changing) "變更密碼" else "設定密碼",
+                confirm = true,
+                message = if (changing) {
+                    "變更後，舊版本備份會一併清除（它們是用舊密碼加密的）。"
+                } else {
+                    "加密後，檔案在資料夾或電腦中打開也只會看到亂碼。忘記密碼就無法救回內容！"
+                },
+                onDismiss = { dialog = null },
+                onSubmit = { pw ->
+                    val newKey = withContext(Dispatchers.Default) { NoteCrypto.newKey(pw) }
+                    if (changing) file?.let { repo.purgeBackups(it.nameWithoutExtension) }
+                    key = newKey
+                    saveNow()
+                    dialog = null
+                    null
+                },
+            )
+        }
+        EditorDialog.RemovePassword -> ConfirmDialog(
+            title = "移除加密",
+            text = "這篇筆記會改存成一般的 .txt 純文字檔，任何人打開檔案都看得到內容。確定嗎？",
+            confirmText = "移除加密",
+            onDismiss = { dialog = null },
+            onConfirm = { key = null; saveNow(); dialog = null },
+        )
+        EditorDialog.History -> {
+            val backups = remember(file) { file?.let { repo.backupsOf(it.nameWithoutExtension) } ?: emptyList() }
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("歷史版本") },
+                text = {
+                    if (backups.isEmpty()) {
+                        Text("目前沒有舊版本。每次內容變更並儲存時，會自動保留前一版（最多 ${NoteRepository.MAX_BACKUPS} 個）。")
+                    } else {
+                        LazyColumn {
+                            items(backups) { b ->
+                                ListItem(
+                                    headlineContent = { Text(prettyStamp(b.name)) },
+                                    modifier = Modifier.clickable {
+                                        try {
+                                            val old = repo.readBackup(b, key)
+                                            pushUndo(text.text)
+                                            text = TextFieldValue(old, TextRange(old.length))
+                                            dialog = null
+                                            Toast.makeText(context, "已載入舊版本，可按「復原」回到目前內容", Toast.LENGTH_LONG).show()
+                                        } catch (e: WrongPasswordException) {
+                                            Toast.makeText(context, "這個版本使用不同的加密狀態或密碼，無法在此開啟", Toast.LENGTH_LONG).show()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { dialog = null }) { Text("關閉") } },
+            )
+        }
+        EditorDialog.Delete -> ConfirmDialog(
+            title = "刪除筆記",
+            text = "要把這篇筆記移到回收桶嗎？",
+            confirmText = "移到回收桶",
+            onDismiss = { dialog = null },
+            onConfirm = {
+                file?.let { repo.moveToTrash(it) }
+                dialog = null
+                onClose()
+            },
+        )
+        EditorDialog.ExportPlain -> ConfirmDialog(
+            title = "匯出為純文字",
+            text = "匯出的 .txt 檔不會加密，任何人都能看到內容。確定要匯出嗎？",
+            confirmText = "匯出",
+            onDismiss = { dialog = null },
+            onConfirm = {
+                dialog = null
+                exportTxt.launch("$title.txt")
+            },
+        )
+        null -> Unit
+    }
+}
+
+private fun prettyStamp(fileName: String): String = runCatching {
+    val s = fileName.substringAfterLast('@').substringBefore('.')
+    "${s.substring(0, 4)}-${s.substring(4, 6)}-${s.substring(6, 8)} ${s.substring(9, 11)}:${s.substring(11, 13)}:${s.substring(13, 15)}"
+}.getOrDefault(fileName)

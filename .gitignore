@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.DS_Store
+# 簽章金鑰絕對不要上傳
+*.jks
+*.keystore
