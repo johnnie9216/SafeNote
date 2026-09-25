@@ -16,6 +16,8 @@
 - 匯入時只取 zip 內的檔名、忽略路徑，避免惡意 zip 把檔案寫到其他位置（zip slip）
 
 - 修正 CI：移除 `android-actions/setup-android`（它會嘗試安裝已不存在的 `tools` 套件而失敗），改用主機內建的 Android SDK
+- 修正編譯錯誤：EditorScreen.kt 選單「刪除」一行在加入匯出功能時被誤改成 `EditorDialog.Delete, ExportPlain`
+- 用 Kotlin 編譯器實際跑過資料層測試：加解密、錯誤密碼、匯出 zip、匯入、重複匯入略過、歷史版本匯入皆正常
 - 加入 Gradle wrapper（8.9），讓 Android Studio 可直接開啟專案、在本機建置測試 APK
 
 **待辦更新**

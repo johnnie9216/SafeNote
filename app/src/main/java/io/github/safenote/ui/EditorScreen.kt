@@ -198,7 +198,7 @@ fun EditorScreen(
                                 Toast.makeText(context, "已儲存", Toast.LENGTH_SHORT).show()
                             })
                             DropdownMenuItem(text = { Text("不儲存離開") }, onClick = { menuOpen = false; onClose() })
-                            DropdownMenuItem(text = { Text("刪除") }, onClick = { menuOpen = false; dialog = EditorDialog.Delete, ExportPlain })
+                            DropdownMenuItem(text = { Text("刪除") }, onClick = { menuOpen = false; dialog = EditorDialog.Delete })
                         }
                     }
                 },
