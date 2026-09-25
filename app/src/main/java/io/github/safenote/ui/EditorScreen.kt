@@ -1,7 +1,10 @@
 package io.github.safenote.ui
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,6 +133,29 @@ fun EditorScreen(
     }
 
     val encrypted = key != null
+    val scope = rememberCoroutineScope()
+
+    fun writeTo(uri: Uri, bytes: ByteArray) {
+        scope.launch {
+            val ok = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("無法寫入")
+                }
+            }.isSuccess
+            Toast.makeText(context, if (ok) "已匯出" else "匯出失敗", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 匯出成純文字（一般筆記，或加密筆記解密後）
+    val exportTxt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) writeTo(uri, text.text.toByteArray(Charsets.UTF_8))
+    }
+
+    // 匯出加密檔（保持密文，可再匯入本 App）
+    val exportEnc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val f = file
+        if (uri != null && f != null) writeTo(uri, f.readBytes())
+    }
 
     BackHandler { saveNow(); onClose() }
 
