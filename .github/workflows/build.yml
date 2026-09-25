@@ -21,7 +21,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # GitHub 的 ubuntu 主機已內建 Android SDK，不需另外安裝
 
       - uses: gradle/actions/setup-gradle@v4
         with:

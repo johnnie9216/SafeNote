@@ -15,6 +15,9 @@
 - 匯入時以檔案內容判斷是否為加密檔，即使檔名被改成 `.bin` 也認得
 - 匯入時只取 zip 內的檔名、忽略路徑，避免惡意 zip 把檔案寫到其他位置（zip slip）
 
+- 修正 CI：移除 `android-actions/setup-android`（它會嘗試安裝已不存在的 `tools` 套件而失敗），改用主機內建的 Android SDK
+- 加入 Gradle wrapper（8.9），讓 Android Studio 可直接開啟專案、在本機建置測試 APK
+
 **待辦更新**
 - [x] 匯出/匯入（換機備份）
 
