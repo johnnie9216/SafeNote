@@ -51,6 +51,33 @@ jobs:
             echo "::warning::未設定 KEYSTORE_BASE64，這次只是測試建置，使用臨時金鑰（無法覆蓋更新）"
           fi
 
+      - name: 檢查簽章設定（只顯示長度與格式，不顯示內容）
+        if: env.SIGNING_STORE_FILE != ''
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          check() {  # 名稱 值
+            local v="$2"
+            local note=""
+            [[ "$v" =~ ^[[:space:]] || "$v" =~ [[:space:]]$ ]] && note="（前後有空白或換行！）"
+            echo "$1：長度 ${#v} 字 $note"
+          }
+          check SIGNING_KEY_ALIAS "$SIGNING_KEY_ALIAS"
+          check SIGNING_STORE_PASSWORD "$SIGNING_STORE_PASSWORD"
+          check SIGNING_KEY_PASSWORD "$SIGNING_KEY_PASSWORD"
+          check KEYSTORE_BASE64 "$KEYSTORE_BASE64"
+          echo "還原後的金鑰檔大小：$(stat -c %s "$SIGNING_STORE_FILE") bytes"
+          [ "$SIGNING_STORE_PASSWORD" = "$SIGNING_KEY_PASSWORD" ] && echo "兩個密碼相同" || echo "兩個密碼不同"
+          if keytool -list -keystore "$SIGNING_STORE_FILE" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "金鑰與密碼相符"
+          else
+            echo "::error::金鑰檔與密碼對不上：請檢查密碼是否有多餘空白，或 KEYSTORE_BASE64 是否完整複製"
+            exit 1
+          fi
+
       - name: 建置 APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
