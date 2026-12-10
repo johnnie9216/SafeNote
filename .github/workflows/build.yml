@@ -59,6 +59,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
+          trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; echo -n "${v%"${v##*[![:space:]]}"}"; }
           check() {  # 名稱 值
             local v="$2"
             local note=""
@@ -70,8 +71,10 @@ jobs:
           check SIGNING_KEY_PASSWORD "$SIGNING_KEY_PASSWORD"
           check KEYSTORE_BASE64 "$KEYSTORE_BASE64"
           echo "還原後的金鑰檔大小：$(stat -c %s "$SIGNING_STORE_FILE") bytes"
-          [ "$SIGNING_STORE_PASSWORD" = "$SIGNING_KEY_PASSWORD" ] && echo "兩個密碼相同" || echo "兩個密碼不同"
-          if keytool -list -keystore "$SIGNING_STORE_FILE" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" >/dev/null 2>&1; then
+          # 複製貼上時常多帶空白或換行，一律去掉前後空白後再使用（建置時也會這樣處理）
+          SP=$(trim "$SIGNING_STORE_PASSWORD"); KP=$(trim "$SIGNING_KEY_PASSWORD"); AL=$(trim "$SIGNING_KEY_ALIAS")
+          [ "$SP" = "$KP" ] && echo "去掉空白後，兩個密碼相同" || echo "去掉空白後，兩個密碼不同"
+          if keytool -list -keystore "$SIGNING_STORE_FILE" -storepass "$SP" -alias "$AL" >/dev/null 2>&1; then
             echo "金鑰與密碼相符"
           else
             echo "::error::金鑰檔與密碼對不上：請檢查密碼是否有多餘空白，或 KEYSTORE_BASE64 是否完整複製"
