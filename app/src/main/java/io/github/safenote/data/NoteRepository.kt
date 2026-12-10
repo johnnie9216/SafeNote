@@ -1,6 +1,7 @@
 package io.github.safenote.data
 
 import android.content.Context
+import android.os.Environment
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -34,14 +35,14 @@ class ImportResult {
 }
 
 /**
- * 筆記存放位置：Android/data/io.github.safenote/files/notes/
+ * 筆記存放位置：手機的 Documents/SafeNote/（公開資料夾，解除安裝 App 也不會被刪除）
  *   標題.txt   一般筆記（純文字，任何編輯器都能開）
  *   標題.hcke  加密筆記（硬碟上只有密文）
  *   .backup/   每篇保留最近 10 個舊版本
  *   .trash/    回收桶（資料救援）
  */
-class NoteRepository(context: Context) {
-    val root: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "notes").apply { mkdirs() }
+class NoteRepository(val root: File) {
+    init { root.mkdirs() }
     private val backupDir = File(root, ".backup").apply { mkdirs() }
     private val trashDir = File(root, ".trash").apply { mkdirs() }
 
@@ -208,6 +209,35 @@ class NoteRepository(context: Context) {
         }
     }
 
+    // ---- 從舊位置搬家 ----
+
+    /**
+     * 把舊版存在 App 私有資料夾（解除安裝會被刪）的筆記搬到新位置。
+     * 同名但內容不同的會自動改名，不會覆蓋；完全相同的直接刪掉舊的。
+     * 回傳搬過來的筆記篇數。
+     */
+    fun migrateFrom(oldRoot: File): Int {
+        if (!oldRoot.isDirectory || oldRoot.canonicalPath == root.canonicalPath) return 0
+        var moved = 0
+        listOf(oldRoot to root, File(oldRoot, ".backup") to backupDir, File(oldRoot, ".trash") to trashDir)
+            .forEach { (from, to) ->
+                from.listFiles()?.filter { it.isFile && isNoteName(it.name) }?.forEach { f ->
+                    val same = File(to, f.name)
+                    if (same.exists() && same.readBytes().contentEquals(f.readBytes())) {
+                        f.delete()
+                    } else {
+                        val target = if (to == backupDir) same else uniqueFile(to, f.nameWithoutExtension, f.extension)
+                        f.copyTo(target, overwrite = true)
+                        target.setLastModified(f.lastModified())
+                        f.delete()
+                        if (to == root) moved++
+                    }
+                }
+            }
+        oldRoot.deleteRecursively()
+        return moved
+    }
+
     // ---- 工具 ----
     private fun uniqueFile(dir: File, base: String, ext: String): File {
         var name = base
@@ -232,6 +262,14 @@ class NoteRepository(context: Context) {
         const val EXT_PLAIN = "txt"
         const val EXT_ENC = "hcke"
         const val MAX_BACKUPS = 10
+
+        /** 正式存放位置：Documents/SafeNote */
+        fun publicRoot(): File =
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "SafeNote")
+
+        /** v0.3.0 以前的存放位置（App 私有，解除安裝會被刪） */
+        fun legacyRoot(context: Context): File =
+            File(context.getExternalFilesDir(null) ?: context.filesDir, "notes")
         private const val ZIP_MARKER = "SAFENOTE_BACKUP"
 
         fun isNoteName(name: String): Boolean {

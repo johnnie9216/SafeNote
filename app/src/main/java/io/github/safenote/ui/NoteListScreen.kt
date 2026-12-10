@@ -274,7 +274,7 @@ fun NoteListScreen(
         AlertDialog(
             onDismissRequest = { showPath = false },
             title = { Text("檔案儲存位置") },
-            text = { Text(repo.root.absolutePath + "\n\n一般筆記為 .txt，加密筆記為 .hcke（內容是密文）。") },
+            text = { Text(repo.root.absolutePath + "\n\n一般筆記為 .txt，加密筆記為 .hcke（內容是密文）。\n解除安裝 App 不會刪除這個資料夾，重新安裝後會自動讀回。") },
             confirmButton = { TextButton(onClick = { showPath = false }) { Text("好") } },
         )
     }
