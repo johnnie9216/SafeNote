@@ -66,6 +66,11 @@ jobs:
           cp app/build/outputs/apk/release/*.apk "dist/$NAME"
           ls -l dist
 
+      - name: 顯示簽章指紋（每一版都應該相同）
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs dist/*.apk | grep -i "SHA-256"
+
       - uses: actions/upload-artifact@v4
         with:
           name: SafeNote-apk
