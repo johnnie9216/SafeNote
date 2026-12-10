@@ -6,6 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -157,6 +165,28 @@ fun EditorScreen(
         if (uri != null && f != null) writeTo(uri, f.readBytes())
     }
 
+    // ---- 編輯區捲動：讓游標永遠在看得到的地方 ----
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(text.selection, textLayout, viewportHeight) {
+        val layout = textLayout ?: return@LaunchedEffect
+        if (viewportHeight <= 0) return@LaunchedEffect
+        val offset = text.selection.end.coerceIn(0, layout.layoutInput.text.length)
+        val rect = layout.getCursorRect(offset)
+        val inset = with(density) { 16.dp.toPx() }   // 文字區的內距
+        val margin = with(density) { 32.dp.toPx() }  // 游標上下保留空間
+        val top = rect.top + inset
+        val bottom = rect.bottom + inset
+        when {
+            bottom + margin > scrollState.value + viewportHeight ->
+                scrollState.animateScrollTo((bottom + margin - viewportHeight).toInt().coerceAtLeast(0))
+            top < scrollState.value ->
+                scrollState.animateScrollTo((top - margin).toInt().coerceAtLeast(0))
+        }
+    }
+
     BackHandler { saveNow(); onClose() }
 
     val textColor = MaterialTheme.colorScheme.onSurface
@@ -246,20 +276,35 @@ fun EditorScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            BasicTextField(
-                value = text,
-                onValueChange = { onTextChange(it) },
-                readOnly = readOnly,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                decorationBox = { inner ->
-                    if (text.text.isEmpty()) {
-                        Text("開始輸入…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                    }
-                    inner()
-                },
-            )
+            // 由外層負責捲動，並自行把游標捲進可視範圍。
+            // 原本讓 BasicTextField 在固定高度內自己捲動，鍵盤彈出、可視高度縮小時捲動位置被重設，畫面跳回最上面。
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { viewportHeight = it.height }
+                    .verticalScroll(scrollState),
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = { onTextChange(it) },
+                    readOnly = readOnly,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    onTextLayout = { textLayout = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = with(density) { viewportHeight.toDp() }),
+                    decorationBox = { inner ->
+                        Box(Modifier.padding(16.dp)) {
+                            if (text.text.isEmpty()) {
+                                Text("開始輸入…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
         }
     }
 
