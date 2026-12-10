@@ -6,6 +6,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import io.github.safenote.data.TextSearch
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -187,6 +206,53 @@ fun EditorScreen(
         }
     }
 
+    // ---- 查找（類似 Ctrl+F），簡繁互通、不分大小寫 ----
+    var findOpen by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var findIndex by remember { mutableIntStateOf(0) }
+    val findFocus = remember { FocusRequester() }
+    val matches = remember(text.text, findQuery, findOpen) {
+        if (findOpen) TextSearch.findAll(text.text, findQuery) else emptyList()
+    }
+    // 長度用原始查詢字數（簡繁轉換字數不變）
+    val matchLen = findQuery.length
+
+    fun gotoMatch(i: Int) {
+        if (matches.isEmpty()) return
+        findIndex = ((i % matches.size) + matches.size) % matches.size
+        val start = matches[findIndex]
+        // 移動游標到這個結果，上面的捲動程式會自動把它捲進畫面
+        text = text.copy(selection = TextRange(start, start + matchLen))
+    }
+
+    // 查詢字改變時，從目前游標位置往後找第一個結果
+    LaunchedEffect(findQuery, findOpen) {
+        if (!findOpen || matches.isEmpty()) return@LaunchedEffect
+        val cursor = text.selection.start
+        val first = matches.indexOfFirst { it >= cursor }.let { if (it < 0) 0 else it }
+        gotoMatch(first)
+    }
+    LaunchedEffect(findOpen) { if (findOpen) findFocus.requestFocus() }
+
+    // 標示所有結果：其他結果淡黃底，目前這個藍底白字（色弱也分得清楚）
+    val highlight = remember(matches, findIndex, matchLen) {
+        if (matches.isEmpty()) VisualTransformation.None
+        else VisualTransformation { src ->
+            val b = AnnotatedString.Builder(src)
+            matches.forEachIndexed { i, start ->
+                val end = (start + matchLen).coerceAtMost(src.length)
+                val style = if (i == findIndex) {
+                    SpanStyle(background = Color(0xFF1565C0), color = Color.White)
+                } else {
+                    SpanStyle(background = Color(0xFFFFE082), color = Color.Black)
+                }
+                b.addStyle(style, start, end)
+            }
+            TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
+        }
+    }
+
+    BackHandler(enabled = findOpen) { findOpen = false }
     BackHandler { saveNow(); onClose() }
 
     val textColor = MaterialTheme.colorScheme.onSurface
@@ -211,6 +277,7 @@ fun EditorScreen(
                 },
                 actions = {
                     if (encrypted) Icon(Icons.Default.Lock, contentDescription = "已加密", modifier = Modifier.padding(end = 4.dp))
+                    IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Default.Search, contentDescription = "查找") }
                     TextButton(enabled = undoStack.isNotEmpty() && !readOnly, onClick = { undo() }) { Text("復原") }
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "選單") }
@@ -268,6 +335,38 @@ fun EditorScreen(
                 .consumeWindowInsets(pad)
                 .imePadding(),
         ) {
+            if (findOpen) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = findQuery,
+                        onValueChange = { findQuery = it },
+                        placeholder = { Text("查找（簡繁皆可）") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { gotoMatch(findIndex + 1) }),
+                        modifier = Modifier.weight(1f).focusRequester(findFocus),
+                    )
+                    Text(
+                        when {
+                            findQuery.isEmpty() -> ""
+                            matches.isEmpty() -> "0/0"
+                            else -> "${findIndex + 1}/${matches.size}"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    IconButton(enabled = matches.isNotEmpty(), onClick = { gotoMatch(findIndex - 1) }) {
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上一個")
+                    }
+                    IconButton(enabled = matches.isNotEmpty(), onClick = { gotoMatch(findIndex + 1) }) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下一個")
+                    }
+                    IconButton(onClick = { findOpen = false }) { Icon(Icons.Default.Close, contentDescription = "關閉查找") }
+                }
+            }
             if (readOnly) {
                 Text(
                     "唯讀模式：可選取、複製，不能修改",
@@ -292,6 +391,7 @@ fun EditorScreen(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     onTextLayout = { textLayout = it },
+                    visualTransformation = highlight,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = with(density) { viewportHeight.toDp() }),

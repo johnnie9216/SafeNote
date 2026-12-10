@@ -58,12 +58,12 @@ class NoteRepository(context: Context) {
             Note(f, f.nameWithoutExtension, f.lastModified(), enc, preview)
         }
 
-    /** 搜尋標題；一般筆記也搜尋內文（加密筆記只搜尋標題） */
+    /** 搜尋標題；一般筆記也搜尋內文（加密筆記只搜尋標題）。簡繁互通、不分大小寫。 */
     fun matches(note: Note, query: String): Boolean {
         if (query.isBlank()) return true
-        if (note.title.contains(query, ignoreCase = true)) return true
+        if (TextSearch.contains(note.title, query)) return true
         if (note.encrypted) return false
-        return runCatching { note.file.readText().contains(query, ignoreCase = true) }.getOrDefault(false)
+        return runCatching { TextSearch.contains(note.file.readText(), query) }.getOrDefault(false)
     }
 
     fun readPlain(file: File): String = file.readText()
