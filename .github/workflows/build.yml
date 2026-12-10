@@ -3,9 +3,14 @@ name: Build APK
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
+    tags: [ 'v*', 'V*' ]          # 版本標籤大小寫都可以
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '要把 APK 上傳到哪個已建立的版本（例如 v0.4.0）；留空只建置不發布'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -13,6 +18,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 推送版本標籤時 = 標籤名；手動執行時 = 輸入的版本；其他情況為空（不發布）
+      RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +57,8 @@ jobs:
       - name: 重新命名
         run: |
           mkdir -p dist
-          NAME="SafeNote-${GITHUB_REF_NAME//\//-}.apk"
+          TAG="${RELEASE_TAG:-$GITHUB_REF_NAME}"
+          NAME="SafeNote-${TAG//\//-}.apk"
           cp app/build/outputs/apk/release/*.apk "dist/$NAME"
           ls -l dist
 
@@ -58,9 +67,9 @@ jobs:
           name: SafeNote-apk
           path: dist/*.apk
 
-      - name: 發佈到 GitHub Releases（僅限 v 開頭的 tag）
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: 發佈到 GitHub Releases
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           files: dist/*.apk
-          generate_release_notes: true

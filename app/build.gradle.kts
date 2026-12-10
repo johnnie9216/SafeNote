@@ -5,7 +5,9 @@ plugins {
 }
 
 // 在 GitHub Actions 上：推送 tag v1.2.3 → versionName = 1.2.3，versionCode = 第幾次建置
-val ciVersionName = System.getenv("GITHUB_REF_NAME")?.takeIf { it.startsWith("v") }?.removePrefix("v")
+// 版本號：取自版本標籤（v1.2.3 或 V1.2.3 → 1.2.3）
+val ciTag = System.getenv("RELEASE_TAG")?.takeIf { it.isNotBlank() } ?: System.getenv("GITHUB_REF_NAME")
+val ciVersionName = ciTag?.takeIf { it.startsWith("v", ignoreCase = true) }?.drop(1)
 val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
